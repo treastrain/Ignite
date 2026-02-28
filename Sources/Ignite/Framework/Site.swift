@@ -142,6 +142,13 @@ public protocol Site: Sendable {
     /// The path to the favicon
     var favicon: URL? { get }
 
+    /// When `true`, generates asset paths without leading slashes
+    /// (e.g., `css/bootstrap.min.css` instead of `/css/bootstrap.min.css`).
+    ///
+    /// Use this for single-page sites that need to work when opened directly
+    /// from the filesystem without a web server. Defaults to `false`.
+    var useRelativePaths: Bool { get }
+
     /// An array of all the static pages you want to include in your site.
     @StaticPageBuilder var staticPages: [any StaticPage] { get }
 
@@ -150,6 +157,10 @@ public protocol Site: Sendable {
 
     /// Publishes this entire site from user space.
     mutating func publish(from file: StaticString, buildDirectoryPath: String) async throws
+
+    /// Publishes this site using explicit directory paths.
+    /// Use this when embedding Ignite in an app target where Package.swift doesn't exist.
+    mutating func publish(sourceDirectory: URL, buildDirectory: URL) async throws
 
     /// Override this if you need to do custom work to your site before the build begins,
     /// such as downloading data, creating your staticPages array dynamically, etc.
@@ -217,8 +228,11 @@ public extension Site {
     /// An empty error page by default, which triggers no error pages being generated.
     var errorPage: EmptyErrorPage { EmptyErrorPage() }
 
-    /// The default favicon being nil
+    /// The default favicon being nil.
     var favicon: URL? { nil }
+
+    /// Default to absolute paths for all local URLs.
+    var useRelativePaths: Bool { false }
 
     /// The syntax highlighting themes from every site theme.
     internal var allHighlighterThemes: OrderedSet<HighlighterTheme> {
@@ -265,7 +279,25 @@ public extension Site {
             for: self,
             from: file,
             buildDirectoryPath: buildDirectoryPath)
+        try await performPublish(with: context)
+    }
 
+    /// Publishes the site using explicit directory paths.
+    /// Use this when embedding Ignite in an app target where Package.swift doesn't exist.
+    /// - Parameters:
+    ///   - sourceDirectory: The root directory containing Assets, Content, and Includes folders.
+    ///   - buildDirectory: The directory where the generated site will be written.
+    mutating func publish(sourceDirectory: URL, buildDirectory: URL) async throws {
+        let context = try PublishingContext.initialize(
+            for: self,
+            sourceDirectory: sourceDirectory,
+            buildDirectory: buildDirectory)
+        try await performPublish(with: context)
+    }
+
+    /// Shared implementation for all publish methods.
+    /// - Parameter context: The initialized publishing context.
+    private mutating func performPublish(with context: PublishingContext) async throws {
         try context.parseContent()
 
         context.environment = EnvironmentValues(

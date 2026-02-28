@@ -99,6 +99,25 @@ final class PublishingContext {
         includesDirectory = sourceDirectory.appending(path: "Includes")
     }
 
+    /// Creates a new publishing context with explicit source and build directories.
+    /// Use this when embedding Ignite in an app target where Package.swift doesn't exist.
+    /// - Parameters:
+    ///   - site: The site we're currently publishing.
+    ///   - sourceDirectory: The root directory containing Assets, Content, and Includes folders.
+    ///   - buildDirectory: The directory where the generated site will be written.
+    private init(for site: any Site, sourceDirectory: URL, buildDirectory: URL) throws {
+        self.site = site
+
+        let sourceBuildDirectories = try URL.makeDirectories(source: sourceDirectory, build: buildDirectory)
+        self.sourceDirectory = sourceBuildDirectories.source
+        self.buildDirectory = sourceBuildDirectories.build
+
+        assetsDirectory = self.sourceDirectory.appending(path: "Assets")
+        fontsDirectory = self.sourceDirectory.appending(path: "Fonts")
+        contentDirectory = self.sourceDirectory.appending(path: "Content")
+        includesDirectory = self.sourceDirectory.appending(path: "Includes")
+    }
+
     /// Creates and sets the shared instance of `PublishingContext`
     /// - Parameters:
     ///   - site: The site we're currently publishing.
@@ -113,6 +132,24 @@ final class PublishingContext {
         buildDirectoryPath: String = "Build"
     ) throws -> PublishingContext {
         let context = try PublishingContext(for: site, from: file, buildDirectoryPath: buildDirectoryPath)
+        sharedContext = context
+        return context
+    }
+
+    /// Creates and sets the shared instance of `PublishingContext` with explicit directories.
+    /// Use this when embedding Ignite in an app target where Package.swift doesn't exist.
+    /// - Parameters:
+    ///   - site: The site we're currently publishing.
+    ///   - sourceDirectory: The root directory containing Assets, Content, and Includes folders.
+    ///   - buildDirectory: The directory where the generated site will be written.
+    /// - Returns: The shared `PublishingContext` instance.
+    @discardableResult
+    static func initialize(
+        for site: any Site,
+        sourceDirectory: URL,
+        buildDirectory: URL
+    ) throws -> PublishingContext {
+        let context = try PublishingContext(for: site, sourceDirectory: sourceDirectory, buildDirectory: buildDirectory)
         sharedContext = context
         return context
     }
@@ -132,14 +169,37 @@ final class PublishingContext {
     /// Converts a URL to a site-relative path string.
     /// - Parameter url: The URL to convert.
     /// - Returns: A string path, either preserving remote URLs or
-    /// making local URLs relative to the site root.
+    /// making local URLs relative to the site root. When `site.useRelativePaths`
+    /// is true, local paths will have their leading slash removed.
     func path(for url: URL) -> String {
         let path = url.relativeString
-        return if url.isFileURL {
+        var result = if url.isFileURL {
             site.url.appending(path: path).decodedPath
         } else {
             path
         }
+
+        if site.useRelativePaths, result.hasPrefix("/") {
+            result = String(result.dropFirst())
+        }
+
+        return result
+    }
+
+    /// Converts a path string to a site-relative path, prepending the site's
+    /// subpath if needed and respecting the `useRelativePaths` setting.
+    /// - Parameter path: A path string, typically starting with "/" for local assets.
+    /// - Returns: The resolved path. For subsites, includes the subsite path prefix.
+    /// When `useRelativePaths` is true, the leading slash is removed.
+    func assetPath(_ path: String) -> String {
+        let basePath = path.hasPrefix("/") ? site.url.path : ""
+        var fullPath = "\(basePath)\(path)"
+
+        if site.useRelativePaths, fullPath.hasPrefix("/") {
+            fullPath = String(fullPath.dropFirst())
+        }
+
+        return fullPath
     }
 
     /// Adds a warning during a site build.
